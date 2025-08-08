@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>London GTA Lite</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+body { margin: 0; overflow: hidden; background: black; }
+canvas { display: block; }
+#ui {
+  position: absolute;
+  top: 10px; left: 10px;
+  color: white; font-family: Arial;
+  font-size: 18px;
+}
+</style>
+</head>
+<body>
+<div id="ui">⭐ Wanted: 0</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.158.0/examples/js/controls/PointerLockControls.js"></script>
+
+<script>
+// === Scene setup ===
+let scene = new THREE.Scene();
+let camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+let renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(window.innerWidth, window.innerHeight);
+document.body.appendChild(renderer.domElement);
+
+// Lighting
+let sunLight = new THREE.DirectionalLight(0xffffff, 1);
+sunLight.position.set(50, 100, 50);
+scene.add(sunLight);
+scene.add(new THREE.AmbientLight(0x404040));
+
+// Ground
+let groundGeo = new THREE.PlaneGeometry(500, 500);
+let groundMat = new THREE.MeshLambertMaterial({color: 0x228B22});
+let ground = new THREE.Mesh(groundGeo, groundMat);
+ground.rotation.x = -Math.PI/2;
+scene.add(ground);
+
+// Landmarks
+function addLandmark(x,z,w,h,d,color){
+  let geo = new THREE.BoxGeometry(w,h,d);
+  let mat = new THREE.MeshLambertMaterial({color: color});
+  let mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x,h/2,z);
+  scene.add(mesh);
+}
+addLandmark(0,-50,5,20,5,0xffff00); // Big Ben
+addLandmark(30,-50,10,10,1,0x00ffff); // London Eye base
+
+// Player controls
+let controls = new THREE.PointerLockControls(camera, document.body);
+document.body.addEventListener('click',()=>{ controls.lock(); });
+camera.position.set(0,2,5);
+scene.add(controls.getObject());
+
+// Movement
+let moveF = moveB = moveL = moveR = false;
+let speed = 0.2;
+document.addEventListener('keydown',(e)=>{
+  if(e.code==="KeyW") moveF=true;
+  if(e.code==="KeyS") moveB=true;
+  if(e.code==="KeyA") moveL=true;
+  if(e.code==="KeyD") moveR=true;
+  if(e.code==="Space") shoot();
+});
+document.addEventListener('keyup',(e)=>{
+  if(e.code==="KeyW") moveF=false;
+  if(e.code==="KeyS") moveB=false;
+  if(e.code==="KeyA") moveL=false;
+  if(e.code==="KeyD") moveR=false;
+});
+
+// Shooting
+let wantedLevel = 0;
+function shoot(){
+  let bulletGeo = new THREE.SphereGeometry(0.1,8,8);
+  let bulletMat = new THREE.MeshBasicMaterial({color:0xffff00});
+  let bullet = new THREE.Mesh(bulletGeo, bulletMat);
+  bullet.position.copy(camera.position);
+  let dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  scene.add(bullet);
+  let bulletInterval = setInterval(()=>{
+    bullet.position.add(dir.clone().multiplyScalar(1));
+    npcs.forEach((npc)=>{
+      if(bullet.position.distanceTo(npc.position)<1){
+        scene.remove(npc);
+        wantedLevel++;
+        updateUI();
+      }
+    });
+  },16);
+  setTimeout(()=>{ clearInterval(bulletInterval); scene.remove(bullet); },1000);
+}
+
+function updateUI(){
+  document.getElementById("ui").textContent = "⭐ Wanted: " + wantedLevel;
+}
+
+// NPCs
+let npcs=[];
+function spawnNPC(x,z){
+  let geo=new THREE.BoxGeometry(1,2,1);
+  let mat=new THREE.MeshLambertMaterial({color:0xff0000});
+  let npc=new THREE.Mesh(geo,mat);
+  npc.position.set(x,1,z);
+  scene.add(npc);
+  npcs.push(npc);
+}
+for(let i=0;i<8;i++){ spawnNPC(Math.random()*100-50, Math.random()*100-50); }
+
+// Police
+let cops=[];
+function spawnCop(){
+  let geo=new THREE.BoxGeometry(1,2,1);
+  let mat=new THREE.MeshLambertMaterial({color:0x0000ff});
+  let cop=new THREE.Mesh(geo,mat);
+  cop.position.set(Math.random()*100-50,1,Math.random()*100-50);
+  scene.add(cop);
+  cops.push(cop);
+}
+function updateCops(){
+  if(wantedLevel>0 && cops.length<wantedLevel){
+    spawnCop();
+  }
+  cops.forEach(cop=>{
+    let dir = controls.getObject().position.clone().sub(cop.position).normalize();
+    cop.position.add(dir.multiplyScalar(0.05));
+  });
+}
+
+// Cars (static for now - v1)
+let cars=[];
+function spawnCar(x,z,color){
+  let geo=new THREE.BoxGeometry(2,1,4);
+  let mat=new THREE.MeshLambertMaterial({color: color});
+  let car=new THREE.Mesh(geo,mat);
+  car.position.set(x,0.5,z);
+  scene.add(car);
+  cars.push(car);
+}
+spawnCar(10,10,0xffffff); // dealership
+spawnCar(14,10,0xff00ff); // dealership
+
+// Day/night + weather
+let time=0;
+function updateEnvironment(){
+  time+=0.001;
+  let intensity = Math.sin(time)*0.5+0.5;
+  sunLight.intensity = intensity;
+  if(Math.random()<0.0005){
+    let w=["clear","fog"];
+    let weather=w[Math.floor(Math.random()*w.length)];
+    if(weather==="fog"){ scene.fog=new THREE.Fog(0xaaaaaa,1,50); }
+    else { scene.fog=null; }
+  }
+}
+
+// Animate
+function animate(){
+  requestAnimationFrame(animate);
+  if(moveF) controls.moveForward(speed);
+  if(moveB) controls.moveForward(-speed);
+  if(moveL) controls.moveRight(-speed);
+  if(moveR) controls.moveRight(speed);
+  updateCops();
+  updateEnvironment();
+  renderer.render(scene,camera);
+}
+animate();
+</script>
+</body>
+</html>
